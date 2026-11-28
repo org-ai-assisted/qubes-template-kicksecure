@@ -19,10 +19,13 @@
 ## Suites / Components: must match the local repository's own codename and layout (derivative-
 ## maker's local reprepro store under /srv/derivative-maker/aptrepo_local/kicksecure uses the
 ## plain release codename, e.g. "trixie", not "trixie-testers").
+##
+## Commented out by default; uncomment to build against the local repository. (The build driver,
+## dm-qubes-template-build --local-repo, writes this automatically; this file is for manual use.)
 
-kicksecure_repository_sources="Types: deb
-URIs: http://172.17.0.1:8080/kicksecure
-Suites: trixie
-Components: main
-Enabled: yes
-Trusted: yes"
+#kicksecure_repository_sources="Types: deb
+#URIs: http://172.17.0.1:8080/kicksecure
+#Suites: trixie
+#Components: main
+#Enabled: yes
+#Trusted: yes"
