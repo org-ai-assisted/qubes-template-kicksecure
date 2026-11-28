@@ -8,10 +8,11 @@
 ## Only this .example is committed. The real local-repo.conf is NOT committed; the build driver
 ## (dm-qubes-template-build --local-repo) writes it, or copy this file to local-repo.conf by hand.
 ##
-## Reachability (docker executor): the build runs in a container on the default docker bridge,
-## which reaches the host only at the bridge gateway 172.17.0.1 -- NOT 127.0.0.1 -- and host
-## paths are not bind-mounted into the cage, so a "file:" URI does not work under docker. Serve
-## the local repo over http on the host (bound to 172.17.0.1) and point URIs at it.
+## Transport (docker executor): the build's apt runs CHROOTED into the template rootfs, so a
+## file:// URI resolves inside the chroot, not against host or cage paths. The build driver stages
+## the repo next to this file (FLAVORS_DIR/aptrepo/<deriv>); the executor copies it into the cage,
+## and this hook bind-mounts it to /mnt-local-repo inside the chroot. So URIs are always
+## file:///mnt-local-repo/<deriv>. No container->host networking (a Qubes build qube blocks it).
 ##
 ## Trust: a local repo of freshly-built, unsigned packages uses "Trusted: yes" (apt skips
 ## signature verification for THIS repo only). Keep it confined to local testing; never ship it.
@@ -21,10 +22,11 @@
 ## plain release codename, e.g. "trixie", not "trixie-testers").
 ##
 ## Commented out by default; uncomment to build against the local repository. (The build driver,
-## dm-qubes-template-build --local-repo, writes this automatically; this file is for manual use.)
+## dm-qubes-template-build --local-repo, writes this automatically; this file is for manual use --
+## and when used by hand you must also place the repo tree at FLAVORS_DIR/aptrepo/kicksecure.)
 
 #kicksecure_repository_sources="Types: deb
-#URIs: http://172.17.0.1:8080/kicksecure
+#URIs: file:///mnt-local-repo/kicksecure
 #Suites: trixie
 #Components: main
 #Enabled: yes
