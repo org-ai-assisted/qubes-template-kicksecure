@@ -17,9 +17,10 @@
 ## Trust: a local repo of freshly-built, unsigned packages uses "Trusted: yes" (apt skips
 ## signature verification for THIS repo only). Keep it confined to local testing; never ship it.
 ##
-## Suites / Components: must match the local repository's own codename and layout (derivative-
-## maker's local reprepro store under /srv/derivative-maker/aptrepo_local/kicksecure uses the
-## plain release codename, e.g. "trixie", not "trixie-testers").
+## Suites / Components: must match the local repository's own codename and layout. derivative-
+## maker's local reprepro store under /srv/derivative-maker/aptrepo_local/kicksecure publishes
+## under the FIXED codename "local" (not a Debian suite like "trixie"), components
+## "main contrib non-free" -- same as dm's own add-local-test-repo.
 ##
 ## Commented out by default; uncomment to build against the local repository. (The build driver,
 ## dm-qubes-template-build --local-repo, writes this automatically; this file is for manual use --
@@ -27,7 +28,7 @@
 
 #kicksecure_repository_sources="Types: deb
 #URIs: file:///mnt-local-repo/kicksecure
-#Suites: trixie
-#Components: main
+#Suites: local
+#Components: main contrib non-free
 #Enabled: yes
 #Trusted: yes"
