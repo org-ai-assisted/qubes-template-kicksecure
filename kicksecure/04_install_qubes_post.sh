@@ -139,14 +139,16 @@ Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
 ## package stays unselectable (Pin-Priority -1), so neither the install loop below nor
 ## an OR-dependency / non-NotAutomatic local mirror can pull an unrelated backports
 ## package that would be orphaned once the source is removed. debsbom's own hard
-## dependencies are in trixie main, so this does not block them.
+## dependencies are in trixie main, so this does not block them. The pin matches the
+## backports Codename (n=); Debian backports' Release Suite is 'stable-backports', so
+## 'a=trixie-backports' would match nothing and the pin would silently not apply.
 [ -n "$debian_backports_temporary_apt_preferences" ] || debian_backports_temporary_apt_preferences="/etc/apt/preferences.d/debian_backports_build.pref"
 [ -n "$debian_backports_repository_preferences" ] || debian_backports_repository_preferences="Package: *
-Pin: release a=$debian_backports_repository_suite
+Pin: release n=$debian_backports_repository_suite
 Pin-Priority: -1
 
 Package: debsbom
-Pin: release a=$debian_backports_repository_suite
+Pin: release n=$debian_backports_repository_suite
 Pin-Priority: 500"
 
 [ -n "$kicksecure_package_list_to_install" ] || kicksecure_package_list_to_install="kicksecure-qubes-gui-lxqt user-sysmaint-split sysmaint-panel firmware-nonfreedom-network"
