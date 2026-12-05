@@ -120,36 +120,17 @@ Signed-By: /usr/share/keyrings/derivative.asc"
 [ -n "$kicksecure_repository_temporary_apt_sources_list" ] || kicksecure_repository_temporary_apt_sources_list="/etc/apt/sources.list.d/kicksecure_build.sources"
 [ -n "$apt_target_key" ] || apt_target_key="/usr/share/keyrings/derivative.asc"
 
-## debsbom is packaged in Debian trixie-backports only. Add a build-only
-## backports source so it can be installed into the template below; it is removed
-## again before the template is finalized, so the shipped template carries no
-## backports source and no runtime dependency on one. Overridable for a build that
-## must use a different Debian mirror or transport.
-[ -n "$debian_backports_repository_uri" ] || debian_backports_repository_uri="https://deb.debian.org/debian"
-[ -n "$debian_backports_repository_suite" ] || debian_backports_repository_suite="trixie-backports"
-[ -n "$debian_backports_repository_components" ] || debian_backports_repository_components="main"
+## debsbom is packaged in Debian trixie-backports only. Add a build-only backports
+## source so it can be installed into the template below, then remove it before the
+## template is finalized -- the shipped template carries no backports source and no
+## runtime dependency on one. ONE variable overrides the whole sources snippet (point
+## it at a different Debian mirror or transport if needed).
 [ -n "$debian_backports_repository_sources" ] || debian_backports_repository_sources="Types: deb
-URIs: $debian_backports_repository_uri
-Suites: $debian_backports_repository_suite
-Components: $debian_backports_repository_components
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
 Enabled: yes
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
-[ -n "$debian_backports_temporary_apt_sources_list" ] || debian_backports_temporary_apt_sources_list="/etc/apt/sources.list.d/debian_backports_build.sources"
-## Restrict the build-only backports source to debsbom alone: every other backports
-## package stays unselectable (Pin-Priority -1), so neither the install loop below nor
-## an OR-dependency / non-NotAutomatic local mirror can pull an unrelated backports
-## package that would be orphaned once the source is removed. debsbom's own hard
-## dependencies are in trixie main, so this does not block them. The pin matches the
-## backports Codename (n=); Debian backports' Release Suite is 'stable-backports', so
-## 'a=trixie-backports' would match nothing and the pin would silently not apply.
-[ -n "$debian_backports_temporary_apt_preferences" ] || debian_backports_temporary_apt_preferences="/etc/apt/preferences.d/debian_backports_build.pref"
-[ -n "$debian_backports_repository_preferences" ] || debian_backports_repository_preferences="Package: *
-Pin: release n=$debian_backports_repository_suite
-Pin-Priority: -1
-
-Package: debsbom
-Pin: release n=$debian_backports_repository_suite
-Pin-Priority: 500"
 
 [ -n "$kicksecure_package_list_to_install" ] || kicksecure_package_list_to_install="kicksecure-qubes-gui-lxqt user-sysmaint-split sysmaint-panel firmware-nonfreedom-network"
 
@@ -178,8 +159,24 @@ else
 fi
 
 echo "$kicksecure_repository_sources" > "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
-echo "$debian_backports_repository_sources" > "${INSTALL_DIR}/$debian_backports_temporary_apt_sources_list"
-echo "$debian_backports_repository_preferences" > "${INSTALL_DIR}/$debian_backports_temporary_apt_preferences"
+
+## Build-only backports source + its apt preference (both removed before finalize,
+## below). The preference keeps every backports package UNSELECTABLE except debsbom,
+## so neither the install loop above nor an OR-dependency can pull an unrelated
+## backports package that would be orphaned once the source is removed; debsbom's own
+## dependencies are in trixie main. The pin matches the backports Codename (n=):
+## Debian backports' Release Suite is 'stable-backports', so 'a=trixie-backports'
+## would match nothing.
+echo "$debian_backports_repository_sources" > "${INSTALL_DIR}/etc/apt/sources.list.d/debian_backports_build.sources"
+printf '%s\n' \
+    'Package: *' \
+    'Pin: release n=trixie-backports' \
+    'Pin-Priority: -1' \
+    '' \
+    'Package: debsbom' \
+    'Pin: release n=trixie-backports' \
+    'Pin-Priority: 500' \
+    > "${INSTALL_DIR}/etc/apt/preferences.d/debian_backports_build.pref"
 
 aptUpdate
 
@@ -204,8 +201,8 @@ UWT_DEV_PASSTHROUGH="1" DEBIAN_FRONTEND="noninteractive" DEBIAN_PRIORITY="critic
 uninstallQubesRepo
 
 rm -f "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
-rm -f "${INSTALL_DIR}/$debian_backports_temporary_apt_sources_list"
-rm -f "${INSTALL_DIR}/$debian_backports_temporary_apt_preferences"
+rm -f "${INSTALL_DIR}/etc/apt/sources.list.d/debian_backports_build.sources"
+rm -f "${INSTALL_DIR}/etc/apt/preferences.d/debian_backports_build.pref"
 
 if [ -e "${INSTALL_DIR}/etc/apt/sources.list.d/debian.sources" ]; then
     info 'Remove original sources file (Kicksecure package anon-apt-sources-list ships /etc/apt/sources.list.d/debian.sources)'
