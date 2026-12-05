@@ -120,6 +120,22 @@ Signed-By: /usr/share/keyrings/derivative.asc"
 [ -n "$kicksecure_repository_temporary_apt_sources_list" ] || kicksecure_repository_temporary_apt_sources_list="/etc/apt/sources.list.d/kicksecure_build.sources"
 [ -n "$apt_target_key" ] || apt_target_key="/usr/share/keyrings/derivative.asc"
 
+## debsbom is packaged in Debian trixie-backports only. Add a build-only
+## backports source so it can be installed into the template below; it is removed
+## again before the template is finalized, so the shipped template carries no
+## backports source and no runtime dependency on one. Overridable for a build that
+## must use a different Debian mirror or transport.
+[ -n "$debian_backports_repository_uri" ] || debian_backports_repository_uri="https://deb.debian.org/debian"
+[ -n "$debian_backports_repository_suite" ] || debian_backports_repository_suite="trixie-backports"
+[ -n "$debian_backports_repository_components" ] || debian_backports_repository_components="main"
+[ -n "$debian_backports_repository_sources" ] || debian_backports_repository_sources="Types: deb
+URIs: $debian_backports_repository_uri
+Suites: $debian_backports_repository_suite
+Components: $debian_backports_repository_components
+Enabled: yes
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
+[ -n "$debian_backports_temporary_apt_sources_list" ] || debian_backports_temporary_apt_sources_list="/etc/apt/sources.list.d/debian_backports_build.sources"
+
 [ -n "$kicksecure_package_list_to_install" ] || kicksecure_package_list_to_install="kicksecure-qubes-gui-lxqt user-sysmaint-split sysmaint-panel firmware-nonfreedom-network"
 
 kicksecure_signing_key_file_name="$(basename "$kicksecure_signing_key_file")"
@@ -147,6 +163,7 @@ else
 fi
 
 echo "$kicksecure_repository_sources" > "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
+echo "$debian_backports_repository_sources" > "${INSTALL_DIR}/$debian_backports_temporary_apt_sources_list"
 
 aptUpdate
 
@@ -156,9 +173,16 @@ for kicksecure_package_to_install in $kicksecure_package_list_to_install; do
    aptInstall "$kicksecure_package_to_install"
 done
 
+## debsbom (trixie-backports, from the build-only source added above) ships in the
+## template for the build-time SBOM hook and the runtime derivative-sbom tool. It
+## is installed explicitly because it is no longer pulled in via a meta-package
+## Depends (end-user apt cannot satisfy a backports-only dependency).
+aptInstall debsbom
+
 uninstallQubesRepo
 
 rm -f "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
+rm -f "${INSTALL_DIR}/$debian_backports_temporary_apt_sources_list"
 
 if [ -e "${INSTALL_DIR}/etc/apt/sources.list.d/debian.sources" ]; then
     info 'Remove original sources file (Kicksecure package anon-apt-sources-list ships /etc/apt/sources.list.d/debian.sources)'
