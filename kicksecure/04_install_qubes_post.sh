@@ -135,6 +135,19 @@ Components: $debian_backports_repository_components
 Enabled: yes
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
 [ -n "$debian_backports_temporary_apt_sources_list" ] || debian_backports_temporary_apt_sources_list="/etc/apt/sources.list.d/debian_backports_build.sources"
+## Restrict the build-only backports source to debsbom alone: every other backports
+## package stays unselectable (Pin-Priority -1), so neither the install loop below nor
+## an OR-dependency / non-NotAutomatic local mirror can pull an unrelated backports
+## package that would be orphaned once the source is removed. debsbom's own hard
+## dependencies are in trixie main, so this does not block them.
+[ -n "$debian_backports_temporary_apt_preferences" ] || debian_backports_temporary_apt_preferences="/etc/apt/preferences.d/debian_backports_build.pref"
+[ -n "$debian_backports_repository_preferences" ] || debian_backports_repository_preferences="Package: *
+Pin: release a=$debian_backports_repository_suite
+Pin-Priority: -1
+
+Package: debsbom
+Pin: release a=$debian_backports_repository_suite
+Pin-Priority: 500"
 
 [ -n "$kicksecure_package_list_to_install" ] || kicksecure_package_list_to_install="kicksecure-qubes-gui-lxqt user-sysmaint-split sysmaint-panel firmware-nonfreedom-network"
 
@@ -164,6 +177,7 @@ fi
 
 echo "$kicksecure_repository_sources" > "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
 echo "$debian_backports_repository_sources" > "${INSTALL_DIR}/$debian_backports_temporary_apt_sources_list"
+echo "$debian_backports_repository_preferences" > "${INSTALL_DIR}/$debian_backports_temporary_apt_preferences"
 
 aptUpdate
 
@@ -173,16 +187,23 @@ for kicksecure_package_to_install in $kicksecure_package_list_to_install; do
    aptInstall "$kicksecure_package_to_install"
 done
 
-## debsbom (trixie-backports, from the build-only source added above) ships in the
-## template for the build-time SBOM hook and the runtime derivative-sbom tool. It
-## is installed explicitly because it is no longer pulled in via a meta-package
-## Depends (end-user apt cannot satisfy a backports-only dependency).
-aptInstall debsbom
+## debsbom (trixie-backports, from the build-only source above) ships in the template
+## for the runtime derivative-sbom tool. Install it together with its CycloneDX backend
+## (python3-cyclonedx-lib, from trixie main) and WITHOUT recommends, so derivative-sbom
+## can generate a cdx SBOM while debsbom's heavy/backports-only recommends (spdx-tools,
+## networkx -> matplotlib/numpy/scipy, ...) are not pulled in and then orphaned when the
+## backports source is removed below. Direct apt-get, not aptInstall, to force recommends
+## off regardless of the builder default. No meta-package Depends: end-user apt could not
+## satisfy a backports-only dependency.
+# shellcheck disable=SC2086,SC2154
+UWT_DEV_PASSTHROUGH="1" DEBIAN_FRONTEND="noninteractive" DEBIAN_PRIORITY="critical" DEBCONF_NOWARNINGS="yes" \
+    chroot_cmd $eatmydata_maybe apt-get "${APT_GET_OPTIONS[@]}" --no-install-recommends install debsbom python3-cyclonedx-lib
 
 uninstallQubesRepo
 
 rm -f "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
 rm -f "${INSTALL_DIR}/$debian_backports_temporary_apt_sources_list"
+rm -f "${INSTALL_DIR}/$debian_backports_temporary_apt_preferences"
 
 if [ -e "${INSTALL_DIR}/etc/apt/sources.list.d/debian.sources" ]; then
     info 'Remove original sources file (Kicksecure package anon-apt-sources-list ships /etc/apt/sources.list.d/debian.sources)'
