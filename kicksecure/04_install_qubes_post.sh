@@ -84,6 +84,24 @@ installQubesRepo
 ## Debugging.
 env
 
+## Local build-repo override: test a template build against locally-built packages that are
+## not yet uploaded to a remote repository. The build driver drops this file into the fetched
+## template content (FLAVORS_DIR); it is absent in a normal build. It may set any repository_*
+## variable below -- typically kicksecure_repository_sources to a local apt repo stanza
+## carrying 'Trusted: yes'. See local-repo.conf.example.
+if [ -f "${FLAVORS_DIR}/local-repo.conf" ]; then
+   # shellcheck disable=SC1091
+   source "${FLAVORS_DIR}/local-repo.conf"
+   ## file:// URIs in local-repo.conf resolve INSIDE the template chroot, but the staged repo the
+   ## build driver drops next to this file lives in FLAVORS_DIR, OUTSIDE the chroot. Bind it in at
+   ## /mnt-local-repo so the chrooted apt can read it (mirrors installQubesRepo's bind). umount_all
+   ## (cleanup, below) unmounts it.
+   if [ -d "${FLAVORS_DIR}/aptrepo" ]; then
+      mkdir --parents -- "${INSTALL_DIR}/mnt-local-repo"
+      mount --bind "${FLAVORS_DIR}/aptrepo" "${INSTALL_DIR}/mnt-local-repo"
+   fi
+fi
+
 ## https://github.com/QubesOS/qubes-issues/issues/4957
 #[ -n "$kicksecure_repository_uri" ] || kicksecure_repository_uri="tor+http://deb.w5j6stm77zs6652pgsij4awcjeel3eco7kvipheu6mtr623eyyehj4yd.onion"
 [ -n "$kicksecure_repository_uri" ] || kicksecure_repository_uri="https://deb.kicksecure.com"
@@ -101,6 +119,18 @@ Enabled: yes
 Signed-By: /usr/share/keyrings/derivative.asc"
 [ -n "$kicksecure_repository_temporary_apt_sources_list" ] || kicksecure_repository_temporary_apt_sources_list="/etc/apt/sources.list.d/kicksecure_build.sources"
 [ -n "$apt_target_key" ] || apt_target_key="/usr/share/keyrings/derivative.asc"
+
+## debsbom is packaged in Debian trixie-backports only. Add a build-only backports
+## source so it can be installed into the template below, then remove it before the
+## template is finalized -- the shipped template carries no backports source and no
+## runtime dependency on one. ONE variable overrides the whole sources snippet (point
+## it at a different Debian mirror or transport if needed).
+[ -n "$debian_backports_repository_sources" ] || debian_backports_repository_sources="Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Enabled: yes
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
 
 [ -n "$kicksecure_package_list_to_install" ] || kicksecure_package_list_to_install="kicksecure-qubes-gui-lxqt user-sysmaint-split sysmaint-panel firmware-nonfreedom-network"
 
@@ -130,9 +160,48 @@ fi
 
 echo "$kicksecure_repository_sources" > "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
 
+## Build-only backports source + its apt preference (both removed before finalize,
+## below). The preference keeps every backports package UNSELECTABLE except debsbom,
+## so neither the install loop above nor an OR-dependency can pull an unrelated
+## backports package that would be orphaned once the source is removed; debsbom's own
+## dependencies are in trixie main. The pin matches the backports Codename (n=):
+## Debian backports' Release Suite is 'stable-backports', so 'a=trixie-backports'
+## would match nothing.
+echo "$debian_backports_repository_sources" > "${INSTALL_DIR}/etc/apt/sources.list.d/debian_backports_build.sources"
+printf '%s\n' \
+    'Package: *' \
+    'Pin: release n=trixie-backports' \
+    'Pin-Priority: -1' \
+    '' \
+    'Package: debsbom' \
+    'Pin: release n=trixie-backports' \
+    'Pin-Priority: 500' \
+    > "${INSTALL_DIR}/etc/apt/preferences.d/debian_backports_build.pref"
+
 aptUpdate
 
 [ -n "$DEBDEBUG" ] || export DEBDEBUG="1"
+
+## debsbom (trixie-backports, from the build-only source above) ships in the template
+## for the runtime derivative-sbom tool. Install it together with its CycloneDX backend
+## (python3-cyclonedx-lib, from trixie main) and WITHOUT recommends, so derivative-sbom
+## can generate a cdx SBOM while debsbom's heavy/backports-only recommends (spdx-tools,
+## networkx -> matplotlib/numpy/scipy, ...) are not pulled in and then orphaned when the
+## backports source is removed below. Direct apt-get, not aptInstall, to force recommends
+## off regardless of the builder default. No meta-package Depends: end-user apt could not
+## satisfy a backports-only dependency.
+##
+## Install debsbom BEFORE the kicksecure package loop below. Those packages pull in
+## anon-apt-sources-list, which ships a torified (tor+https) debian.sources that ALSO
+## enables trixie-backports and so shadows this build-only plain-https source for the
+## .deb pool fetch; the same packages apply network hardening that breaks the builder's
+## Tor. Installing here -- while this plain-https source is the only trixie-backports
+## provider and apt is still pristine -- keeps the fetch on plain https, independent of
+## Tor. The pin (Package:* n=trixie-backports -1) stays active, so the loop below still
+## cannot pull any other backports package.
+# shellcheck disable=SC2086,SC2154
+UWT_DEV_PASSTHROUGH="1" DEBIAN_FRONTEND="noninteractive" DEBIAN_PRIORITY="critical" DEBCONF_NOWARNINGS="yes" \
+    chroot_cmd $eatmydata_maybe apt-get "${APT_GET_OPTIONS[@]}" --no-install-recommends install debsbom python3-cyclonedx-lib
 
 for kicksecure_package_to_install in $kicksecure_package_list_to_install; do
    aptInstall "$kicksecure_package_to_install"
@@ -141,6 +210,8 @@ done
 uninstallQubesRepo
 
 rm -f "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
+rm -f "${INSTALL_DIR}/etc/apt/sources.list.d/debian_backports_build.sources"
+rm -f "${INSTALL_DIR}/etc/apt/preferences.d/debian_backports_build.pref"
 
 if [ -e "${INSTALL_DIR}/etc/apt/sources.list.d/debian.sources" ]; then
     info 'Remove original sources file (Kicksecure package anon-apt-sources-list ships /etc/apt/sources.list.d/debian.sources)'
@@ -172,5 +243,6 @@ rm --force -- "${target_dkms_suppress_mok_snippet}"
 
 ## Cleanup.
 umount_all "${INSTALL_DIR}/" || true
+rmdir -- "${INSTALL_DIR}/mnt-local-repo" 2>/dev/null || true
 trap - ERR EXIT
 trap
