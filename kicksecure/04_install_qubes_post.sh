@@ -182,10 +182,6 @@ aptUpdate
 
 [ -n "$DEBDEBUG" ] || export DEBDEBUG="1"
 
-for kicksecure_package_to_install in $kicksecure_package_list_to_install; do
-   aptInstall "$kicksecure_package_to_install"
-done
-
 ## debsbom (trixie-backports, from the build-only source above) ships in the template
 ## for the runtime derivative-sbom tool. Install it together with its CycloneDX backend
 ## (python3-cyclonedx-lib, from trixie main) and WITHOUT recommends, so derivative-sbom
@@ -194,9 +190,22 @@ done
 ## backports source is removed below. Direct apt-get, not aptInstall, to force recommends
 ## off regardless of the builder default. No meta-package Depends: end-user apt could not
 ## satisfy a backports-only dependency.
+##
+## Install debsbom BEFORE the kicksecure package loop below. Those packages pull in
+## anon-apt-sources-list, which ships a torified (tor+https) debian.sources that ALSO
+## enables trixie-backports and so shadows this build-only plain-https source for the
+## .deb pool fetch; the same packages apply network hardening that breaks the builder's
+## Tor. Installing here -- while this plain-https source is the only trixie-backports
+## provider and apt is still pristine -- keeps the fetch on plain https, independent of
+## Tor. The pin (Package:* n=trixie-backports -1) stays active, so the loop below still
+## cannot pull any other backports package.
 # shellcheck disable=SC2086,SC2154
 UWT_DEV_PASSTHROUGH="1" DEBIAN_FRONTEND="noninteractive" DEBIAN_PRIORITY="critical" DEBCONF_NOWARNINGS="yes" \
     chroot_cmd $eatmydata_maybe apt-get "${APT_GET_OPTIONS[@]}" --no-install-recommends install debsbom python3-cyclonedx-lib
+
+for kicksecure_package_to_install in $kicksecure_package_list_to_install; do
+   aptInstall "$kicksecure_package_to_install"
+done
 
 uninstallQubesRepo
 
