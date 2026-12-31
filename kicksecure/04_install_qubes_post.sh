@@ -202,7 +202,11 @@ echo "${DERIVATIVE_APT_REPOSITORY_OPTS}" > "${INSTALL_DIR}/var/lib/repository-di
 rm --force -- "${target_dkms_suppress_mok_snippet}"
 
 ## Cleanup.
+## umount_all can stop after the first mount, therefore do not rely on it here.
+if mountpoint --quiet -- "${INSTALL_DIR}/mnt-local-repo"; then
+   umount -- "${INSTALL_DIR}/mnt-local-repo"
+   rmdir -- "${INSTALL_DIR}/mnt-local-repo"
+fi
 umount_all "${INSTALL_DIR}/" || true
-rmdir -- "${INSTALL_DIR}/mnt-local-repo" 2>/dev/null || true
 trap - ERR EXIT
 trap
