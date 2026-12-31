@@ -84,6 +84,17 @@ installQubesRepo
 ## Debugging.
 env
 
+## Detect if local testing packages have been provided and integrate them into
+## the build process if so.
+if [ -f "${FLAVORS_DIR}/local-repo.conf" ]; then
+   # shellcheck disable=SC1091
+   source "${FLAVORS_DIR}/local-repo.conf"
+   if [ -d "${FLAVORS_DIR}/aptrepo" ]; then
+      mkdir --parents -- "${INSTALL_DIR}/mnt-local-repo"
+      mount --bind "${FLAVORS_DIR}/aptrepo" "${INSTALL_DIR}/mnt-local-repo"
+   fi
+fi
+
 ## https://github.com/QubesOS/qubes-issues/issues/4957
 #[ -n "$kicksecure_repository_uri" ] || kicksecure_repository_uri="tor+http://deb.w5j6stm77zs6652pgsij4awcjeel3eco7kvipheu6mtr623eyyehj4yd.onion"
 [ -n "$kicksecure_repository_uri" ] || kicksecure_repository_uri="https://deb.kicksecure.com"
@@ -101,6 +112,14 @@ Enabled: yes
 Signed-By: /usr/share/keyrings/derivative.asc"
 [ -n "$kicksecure_repository_temporary_apt_sources_list" ] || kicksecure_repository_temporary_apt_sources_list="/etc/apt/sources.list.d/kicksecure_build.sources"
 [ -n "$apt_target_key" ] || apt_target_key="/usr/share/keyrings/derivative.asc"
+
+## Needed for debsbom.
+[ -n "$debian_backports_repository_sources" ] || debian_backports_repository_sources="Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Enabled: yes
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
 
 [ -n "$kicksecure_package_list_to_install" ] || kicksecure_package_list_to_install="kicksecure-qubes-gui-lxqt user-sysmaint-split sysmaint-panel firmware-nonfreedom-network"
 
@@ -130,6 +149,16 @@ fi
 
 echo "$kicksecure_repository_sources" > "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
 
+printf '%s\n' "$debian_backports_repository_sources" > "${INSTALL_DIR}/etc/apt/sources.list.d/debian_backports_build.sources"
+
+printf '%s\n' 'Package: *
+Pin: release n=trixie-backports
+Pin-Priority: -1
+
+Package: debsbom
+Pin: release n=trixie-backports
+Pin-Priority: 500' > "${INSTALL_DIR}/etc/apt/preferences.d/debian_backports_build.pref"
+
 aptUpdate
 
 [ -n "$DEBDEBUG" ] || export DEBDEBUG="1"
@@ -141,6 +170,8 @@ done
 uninstallQubesRepo
 
 rm -f "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
+rm -f "${INSTALL_DIR}/etc/apt/sources.list.d/debian_backports_build.sources"
+rm -f "${INSTALL_DIR}/etc/apt/preferences.d/debian_backports_build.pref"
 
 if [ -e "${INSTALL_DIR}/etc/apt/sources.list.d/debian.sources" ]; then
     info 'Remove original sources file (Kicksecure package anon-apt-sources-list ships /etc/apt/sources.list.d/debian.sources)'
@@ -171,6 +202,11 @@ echo "${DERIVATIVE_APT_REPOSITORY_OPTS}" > "${INSTALL_DIR}/var/lib/repository-di
 rm --force -- "${target_dkms_suppress_mok_snippet}"
 
 ## Cleanup.
+## umount_all can stop after the first mount, therefore do not rely on it here.
+if mountpoint --quiet -- "${INSTALL_DIR}/mnt-local-repo"; then
+   umount -- "${INSTALL_DIR}/mnt-local-repo"
+   rmdir -- "${INSTALL_DIR}/mnt-local-repo"
+fi
 umount_all "${INSTALL_DIR}/" || true
 trap - ERR EXIT
 trap

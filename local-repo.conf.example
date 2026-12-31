@@ -1,0 +1,17 @@
+## Local build-repo override for qubes-builderv2 / dm-qubes-template-build
+## testing.
+##
+## To use, copy this file to 'local-repo.conf' in this same directory, create
+## a directory alongside it named 'aptrepo', and place an apt repository in the
+## 'aptrepo' dir. Then open 'local-repo.conf' and uncomment the lines below,
+## adjusting the values as needed.
+##
+## Note that, when enabled, no Kicksecure packages will be fetched from the
+## network. All of them must be provided in this local repo.
+
+#kicksecure_repository_sources="Types: deb
+#URIs: file:///mnt-local-repo/kicksecure
+#Suites: local
+#Components: main contrib non-free
+#Enabled: yes
+#Trusted: yes"
